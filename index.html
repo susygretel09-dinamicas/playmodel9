@@ -592,7 +592,12 @@
   }
   .battle-top-bar {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    flex-wrap: wrap;
     pointer-events: auto;
+  }
+  @media (max-width: 640px) {
+    .battle-top-bar { justify-content: center; gap: 5px; }
+    .camp-banner { flex: 1 1 100%; }
   }
   .camp-banner {
     flex: 1; text-align: center; padding: 6px 14px; border-radius: 99px;
@@ -1279,7 +1284,7 @@
         ".read": "auth != null &amp;&amp; root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/suspended').val() !== true &amp;&amp; (root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/role').val() === 'admin' || root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/role').val() === 'moderator')",
         "$uid": {
           ".read": "auth != null &amp;&amp; auth.uid === $uid",
-          ".write": "auth != null &amp;&amp; (root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/role').val() === 'admin' || (root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/role').val() === 'moderator' &amp;&amp; root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/suspended').val() !== true &amp;&amp; ((!data.exists() &amp;&amp; newData.exists() &amp;&amp; root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/permissions/canCreateUsers').val() === true &amp;&amp; newData.child('role').val() === 'user' &amp;&amp; newData.child('suspended').val() === false) || (data.exists() &amp;&amp; newData.exists() &amp;&amp; data.child('role').val() === 'user' &amp;&amp; newData.child('role').val() === 'user' &amp;&amp; root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/permissions/canSuspendUsers').val() === true))) || (auth.uid === $uid &amp;&amp; newData.exists() &amp;&amp; ((auth.token.email === 'copauyunifreddy@gmail.com' &amp;&amp; newData.child('role').val() === 'admin' &amp;&amp; newData.child('suspended').val() === false) || (!data.exists() &amp;&amp; newData.child('suspended').val() === false &amp;&amp; newData.child('role').val() === 'user') || (data.exists() &amp;&amp; data.child('suspended').val() !== true &amp;&amp; newData.child('role').val() === data.child('role').val() &amp;&amp; newData.child('suspended').val() === data.child('suspended').val()))))",
+          ".write": "auth != null &amp;&amp; (root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/role').val() === 'admin' || (root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/role').val() === 'moderator' &amp;&amp; root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/suspended').val() !== true &amp;&amp; ((!data.exists() &amp;&amp; newData.exists() &amp;&amp; root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/permissions/canCreateUsers').val() === true &amp;&amp; newData.child('role').val() === 'user' &amp;&amp; newData.child('suspended').val() === false) || (data.exists() &amp;&amp; newData.exists() &amp;&amp; data.child('role').val() === 'user' &amp;&amp; newData.child('role').val() === 'user' &amp;&amp; root.child('model_bolivia_mercado24k_v1_db/roles/' + auth.uid + '/permissions/canSuspendUsers').val() === true))) || (auth.uid === $uid &amp;&amp; newData.exists() &amp;&amp; ((auth.token.email === 'copauyunifreddy@gmail.com' &amp;&amp; newData.child('role').val() === 'admin' &amp;&amp; newData.child('suspended').val() === false) || (!data.exists() &amp;&amp; newData.child('suspended').val() === false &amp;&amp; (newData.child('role').val() === 'user' || (newData.child('role').val() === 'moderator' &amp;&amp; auth.token.email != null &amp;&amp; root.child('model_bolivia_mercado24k_v1_db/roleInvites/' + auth.token.email.toLowerCase().replace('.', '_').replace('@', '_').replace('-', '_') + '/role').val() === 'moderator'))) || (data.exists() &amp;&amp; data.child('suspended').val() !== true &amp;&amp; newData.child('suspended').val() === data.child('suspended').val() &amp;&amp; (newData.child('role').val() === data.child('role').val() || (data.child('role').val() === 'user' &amp;&amp; newData.child('role').val() === 'moderator' &amp;&amp; auth.token.email != null &amp;&amp; root.child('model_bolivia_mercado24k_v1_db/roleInvites/' + auth.token.email.toLowerCase().replace('.', '_').replace('@', '_').replace('-', '_') + '/role').val() === 'moderator'))))))",
           ".validate": "newData.hasChildren(['role','suspended']) &amp;&amp; (newData.child('role').val() === 'admin' || newData.child('role').val() === 'moderator' || newData.child('role').val() === 'user') &amp;&amp; newData.child('suspended').isBoolean()"
         }
       },
@@ -1632,6 +1637,7 @@
   let autoLoginAudioHooked = false;
   let syncDebounceTimer = null;
   let syncInFlight = false;
+  let activeSyncPromise = null;
   let activeDbListeners = [];
   let staffDbListeners = [];
   let authUnsubscribe = null;
@@ -2017,7 +2023,7 @@
         if (manualAuthInProgress) return;
         if (user) {
           currentUid = user.uid;
-          currentEmail = user.email || '';
+          currentEmail = user.email || (user.isAnonymous ? ('invitado_' + user.uid.slice(0, 6) + '@modelsoft.sbs') : '');
           const msgEl = document.getElementById('login-msg');
           if (state.mode === 'title' && !manualSignOutPending && msgEl) {
             msgEl.style.color = '#6ee7b7';
@@ -2044,7 +2050,7 @@
         } else {
           currentUid = '';
           currentEmail = '';
-          if (currentRole !== 'admin') currentRole = 'guest';
+          currentRole = 'guest';
           updateRoleUI();
         }
       });
@@ -2078,8 +2084,10 @@
   let nationalQueensList = [];
 
   async function syncShopStateToFirebase() {
-    if (!fbDb || !fbAuth || !fbAuth.currentUser || !currentUid || syncInFlight) return;
+    if (!fbDb || !fbAuth || !fbAuth.currentUser || !currentUid) return;
+    if (activeSyncPromise) return activeSyncPromise;
     syncInFlight = true;
+    activeSyncPromise = (async () => {
     const worldScore = computePlayerTotalPoints();
     const bizValuation = computePlayerBusinessValuation();
     const beautyScore = computePlayerBeautyExcellence();
@@ -2111,16 +2119,19 @@
     };
 
     try {
-      // 1. Guardar perfil general del jugador y estado exacto del Mundo 1
-      await fbDb.ref(DB_NAMESPACE + '/players/' + currentUid + '/profile').set({
-        uid: currentUid,
-        email: currentEmail || '',
-        shopName: state.shopName,
-        lastWorldId: CURRENT_WORLD_ID,
-        lastWorldUrl: CURRENT_WORLD_URL,
-        updatedAt: Date.now()
-      });
-      await fbDb.ref(DB_NAMESPACE + '/players/' + currentUid + '/worlds/' + CURRENT_WORLD_ID).set(worldPayload);
+      // 1. Guardar perfil general del jugador y estado exacto del Mundo 9 en paralelo
+      await Promise.all([
+        fbDb.ref(DB_NAMESPACE + '/players/' + currentUid + '/profile').update({
+          uid: currentUid,
+          email: currentEmail || '',
+          shopName: state.shopName,
+          volume: Number((audio.volumeLevel ?? 0.5).toFixed(2)),
+          lastWorldId: CURRENT_WORLD_ID,
+          lastWorldUrl: CURRENT_WORLD_URL,
+          updatedAt: Date.now()
+        }),
+        fbDb.ref(DB_NAMESPACE + '/players/' + currentUid + '/worlds/' + CURRENT_WORLD_ID).set(worldPayload)
+      ]);
 
       // 2. Leer todos los mundos del jugador (mundo1..mundo10) y consolidar puntaje para la Reina Única de Bolivia
       const worldsSnap = await fbDb.ref(DB_NAMESPACE + '/players/' + currentUid + '/worlds').once('value');
@@ -2163,20 +2174,26 @@
         updatedAt: Date.now()
       };
 
-      await fbDb.ref(DB_NAMESPACE + '/players/' + currentUid + '/sagaSummary').set(nationalEntry);
-      await fbDb.ref(DB_NAMESPACE + '/nationalQueens/' + currentUid).set(nationalEntry);
+      await Promise.all([
+        fbDb.ref(DB_NAMESPACE + '/players/' + currentUid + '/sagaSummary').set(nationalEntry),
+        fbDb.ref(DB_NAMESPACE + '/nationalQueens/' + currentUid).set(nationalEntry)
+      ]);
     } catch (e) {
       console.warn('Firebase saga sync warning:', e);
     } finally {
       syncInFlight = false;
+      activeSyncPromise = null;
     }
+    })();
+    return activeSyncPromise;
   }
 
   async function loadPlayerSagaFromFirebase() {
     if (!fbDb || !fbAuth || !fbAuth.currentUser || !currentUid) return;
     try {
-      const profSnap = await fbDb.ref(DB_NAMESPACE + '/players/' + currentUid + '/profile/volume').once('value');
-      const cloudVol = Number(profSnap.val());
+      const profSnap = await fbDb.ref(DB_NAMESPACE + '/players/' + currentUid + '/profile').once('value');
+      const profileData = profSnap.val() || {};
+      const cloudVol = Number(profileData.volume);
       if (Number.isFinite(cloudVol) && cloudVol >= 0 && cloudVol <= 1 && typeof audio !== 'undefined') {
         audio.volumeLevel = cloudVol;
         if (cloudVol > 0) audio.lastNonZeroVol = cloudVol;
@@ -2187,7 +2204,16 @@
       sagaCloudWorlds = allWorlds;
       const w1 = allWorlds[CURRENT_WORLD_ID];
       if (w1) {
-        if (w1.shopName) state.shopName = w1.shopName;
+        if (w1.department && DEPARTMENTS.some((d) => d.id === w1.department)) {
+          state.deptId = w1.department;
+          initDepartmentData();
+          if (typeof buildStartDeptPicker === 'function') buildStartDeptPicker();
+        }
+        if (w1.shopName) {
+          state.shopName = w1.shopName;
+          const shopInpEl = document.getElementById('inp-shop-name');
+          if (shopInpEl) shopInpEl.value = w1.shopName;
+        }
         if (typeof w1.capital === 'number') state.capital = w1.capital;
         if (typeof w1.salesQuality === 'number') state.salesQuality = w1.salesQuality;
         if (typeof w1.totalSalesCount === 'number') state.totalSalesCount = w1.totalSalesCount;
@@ -2212,6 +2238,10 @@
         updateHUD();
         updateSpecialEventBanner();
         pushConsoleLog('☁️ Progreso del Mundo 9 restaurado desde Firebase (' + Object.keys(allWorlds).length + ' mundo(s) en tu saga).');
+      } else if (profileData.shopName) {
+        state.shopName = profileData.shopName;
+        const shopInpEl = document.getElementById('inp-shop-name');
+        if (shopInpEl) shopInpEl.value = profileData.shopName;
       }
       await fetchNationalQueensLeaderboard();
     } catch (e) {
@@ -2884,8 +2914,16 @@
       const caporalZampona = [880.0, 0, 1046.5, 880.0, 783.99, 0, 698.46, 0, 880.0, 0, 1174.66, 1046.5, 880.0, 0, 783.99, 0];
       const charangoRiff = [440.0, 0, 587.33, 440.0, 0, 523.25, 440.0, 0, 392.0, 0, 523.25, 392.0, 0, 440.0, 523.25, 0];
 
+      let lastStepTime = performance.now();
       this.musicTimer = setInterval(() => {
-        if (!state.soundOn || !this.ctx || state.mode !== 'battle') return;
+        const nowStep = performance.now();
+        // Si el hilo estuvo bloqueado durante el streaming y se acumularon ticks, salta los atrasados
+        if (nowStep - lastStepTime > ms * 1.8) {
+          lastStepTime = nowStep;
+          return;
+        }
+        lastStepTime = nowStep;
+        if (!state.soundOn || !this.ctx || (state.mode !== 'battle' && state.mode !== 'parade')) return;
         const s32 = this.step % 32;
         const s16 = this.step % 16;
         const bar = Math.floor(s32 / 8) % 4;
@@ -2924,8 +2962,11 @@
   // 5. THREE.JS MOTOR 3D (MODELOS ALTA MODA + PLAZA COMERCIAL + TIENDA + GALA)
   // =========================================================================
   const container = document.getElementById('webgl-container');
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile|Spark|Fully/i.test(navigator.userAgent || '') || (window.innerWidth <= 920);
+  const IS_MOBILE_PERF = isMobileDevice;
+  const renderer = new THREE.WebGLRenderer({ antialias: !isMobileDevice, powerPreference: 'high-performance', precision: isMobileDevice ? 'mediump' : 'highp' });
+  renderer.setPixelRatio(isMobileDevice ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.shadowMap.enabled = false;
   renderer.setSize(container.clientWidth, container.clientHeight);
   renderer.autoClear = false;
   container.appendChild(renderer.domElement);
@@ -4578,7 +4619,7 @@
       new THREE.RingGeometry(1.15, 1.65, 28),
       new THREE.MeshBasicMaterial({ color: isPlayer ? 0xd4a34a : accentHex, side: THREE.DoubleSide, transparent: true, opacity: 0.80 })
     );
-    pad.rotation.x = -Math.PI / 2; pad.position.set(0, 0.06, 3.85);
+    pad.rotation.x = -Math.PI / 2; pad.position.set(0, 0.08, 3.85);
 
     // Mercadería en exhibición bajo la galería
     for (let i = -2; i <= 2; i++) {
@@ -4663,18 +4704,19 @@
       const diamondMat = new THREE.MeshPhongMaterial({ color: 0x34d399, emissive: 0x064e3b, specular: 0xffffff, shininess: 220, transparent: true, opacity: 0.9 });
       const glassWarmMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
 
-      // Avenidas adoquinadas y bulevar principal de Cobija con veredas de ladrillo y granito
-      const bulevarNS = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.16, 76), concreteMat);
-      bulevarNS.position.set(0, 0.08, -2);
-      const bulevarEW = new THREE.Mesh(new THREE.BoxGeometry(76, 0.16, 5.4), concreteMat);
-      bulevarEW.position.set(0, 0.09, 10.6);
-      const brickWalk = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.19, 74), new THREE.MeshLambertMaterial({ color: 0x6b4f45 }));
-      brickWalk.position.set(0, 0.095, -2);
+      // Avenidas adoquinadas y bulevar principal de Cobija con veredas de ladrillo y granito (rasantes para evitar hundimiento de avatares)
+      const bulevarNS = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.04, 76), concreteMat);
+      bulevarNS.position.set(0, 0.02, -2);
+      const bulevarEW = new THREE.Mesh(new THREE.BoxGeometry(76, 0.04, 5.4), concreteMat);
+      bulevarEW.position.set(0, 0.02, 10.6);
+      const brickWalk = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.05, 74), new THREE.MeshLambertMaterial({ color: 0x6b4f45 }));
+      brickWalk.position.set(0, 0.025, -2);
       g.add(bulevarNS, bulevarEW, brickWalk);
 
-      // Faroles coloniales-amazónicos de hierro forjado a lo largo del Boulevard de Cobija
-      [-4.3, 4.3].forEach((lx) => {
+      // Faroles coloniales-amazónicos de hierro forjado a lo largo del Boulevard de Cobija (despejando el cruce EW)
+      [-4.8, 4.8].forEach((lx) => {
         for (let lz = -16; lz <= 16; lz += 5.2) {
+          if (lz > 7.5 && lz < 13.5) continue;
           const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.45, 8), stoneMat);
           base.position.set(lx, 0.25, lz);
           const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.1, 8), new THREE.MeshLambertMaterial({ color: 0x1e293b }));
@@ -4688,9 +4730,9 @@
       });
 
       // 1. RÍO ACRE & PUENTE INTERNACIONAL DE LA AMISTAD (Oeste-Norte — hito real de Cobija)
-      lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(18, 72), acreWaterMat);
+      lagoonWater = new THREE.Mesh(new THREE.PlaneGeometry(16, 72), acreWaterMat);
       lagoonWater.rotation.x = -Math.PI / 2;
-      lagoonWater.position.set(-22.5, 0.06, -4.0);
+      lagoonWater.position.set(-26.5, 0.02, -4.0);
       g.add(lagoonWater);
 
       const bridgeGrp = new THREE.Group();
@@ -4780,7 +4822,7 @@
 
       // 3. PLAZA PRINCIPAL GERMÁN BUSCH & MONUMENTO DIAMANTE ESMERALDA 24K (Centro)
       const plazaRing = new THREE.Mesh(new THREE.RingGeometry(4.0, 4.6, 24), new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide }));
-      plazaRing.rotation.x = -Math.PI / 2; plazaRing.position.set(0, 0.17, -0.8);
+      plazaRing.rotation.x = -Math.PI / 2; plazaRing.position.set(0, 0.06, -0.8);
       const kioscoBase = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.6, 0.72, 12), stoneMat);
       kioscoBase.position.set(0, 0.42, -0.8);
       const kioscoStep = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 0.35, 12), creamWallMat);
@@ -4837,9 +4879,9 @@
 
       // 5. RESERVA MANURIPI: ÁRBOLES GIGANTES DE CASTAÑA & SIRINGA + TUCANES REALES VOLANDO
       const castanaCoords = [
-        [-22, -26, 1.45], [-12, -32, 1.55], [12, -32, 1.5], [22, -26, 1.4],
-        [24, -12, 1.3], [-24, 6, 1.25], [24, 8, 1.25],
-        [-7.2, -15.5, 1.1], [7.2, -15.5, 1.1], [-7.5, -5.8, 1.0], [7.5, -5.8, 1.0]
+        [-37, -26, 1.45], [-12, -32, 1.55], [12, -32, 1.5], [22, -26, 1.4],
+        [24, -12, 1.3], [-37, 6, 1.25], [24, 8, 1.25],
+        [-14.5, -24.5, 1.1], [15.5, -22.5, 1.1], [-14.8, 3.8, 1.0], [7.5, -5.8, 1.0]
       ];
       castanaCoords.forEach(([tx, tz, sc], ti) => {
         const tree = new THREE.Group();
@@ -4877,7 +4919,7 @@
       });
 
       // Banderas Bolivianas flanqueando el Boulevard de Cobija
-      [[-8.2, 5.2], [8.2, 5.2], [-8.2, -11.0], [8.2, -11.0]].forEach(([fx, fz]) => {
+      [[-8.2, 5.2], [8.2, 5.2], [-5.2, -17.5], [5.2, -17.5]].forEach(([fx, fz]) => {
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 4.6, 8), bronzeMat);
         pole.position.set(fx, 2.3, fz);
         const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.86), new THREE.MeshBasicMaterial({ map: getFlagTexture(), side: THREE.DoubleSide }));
@@ -4925,7 +4967,7 @@
 
     // Tienda del Jugador (Ubicación orgánica en esquina comercial concurrida)
     const stores = [];
-    const myPos = dept.id === 'pnd' ? { x: -13.2, z: 14.2 } : { x: -15.0, z: 10.0 };
+    const myPos = dept.id === 'pnd' ? { x: -10.5, z: 14.5 } : { x: -15.0, z: 10.0 };
     const myLook = dept.id === 'pnd' ? new THREE.Vector3(-4.2, 0, 8.5) : new THREE.Vector3(0, 0, 0);
     const myStore = createPlazaStoreBuilding(state.shopName, 'TU TIENDA • CON YAPA 24K', 0x10b981, true, 0);
     myStore.grp.position.set(myPos.x, 0, myPos.z);
@@ -4943,7 +4985,7 @@
 
     // 3 Tiendas Contrincantes distribuidas orgánicamente en las calles comerciales (sin simetría rígida)
     const sczRivalSpots = [
-      { pos: { x: -14.8, z: -7.2 }, look: new THREE.Vector3(-4.2, 0, -2.0) },
+      { pos: { x: -10.5, z: -8.8 }, look: new THREE.Vector3(-3.0, 0, -2.5) },
       { pos: { x: 11.4, z: -13.4 }, look: new THREE.Vector3(6.5, 0, -5.5) },
       { pos: { x: 8.6, z: 15.2 }, look: new THREE.Vector3(5.0, 0, 9.5) }
     ];
@@ -4983,14 +5025,14 @@
       let cx = 0, cz = 0, rx = 7.5 + (i % 3) * 2.2, rz = 7.5 + (i % 3) * 2.2;
       if (dept.id === 'pnd') {
         if (i < 6) {
-          // Paseando alrededor de la Plaza 24 de Septiembre
-          cx = -4.2; cz = -1.2; rx = 5.6 + (i % 2) * 1.1; rz = 5.6 + (i % 2) * 1.1;
+          // Paseando alrededor del Kiosco Germán Busch (radio libre > 4.6)
+          cx = 0; cz = -0.8; rx = 5.4; rz = 5.4;
         } else if (i < 10) {
-          // Paseando por el malecón de la Laguna del Parque El Arenal
-          cx = 12.4; cz = 0.4; rx = 6.2; rz = 5.0;
+          // Paseando por el Boulevard Norte hacia la Catedral del Pilar
+          cx = 0; cz = -11.5; rx = 2.4; rz = 5.0;
         } else {
-          // Caminando por la avenida comercial céntrica
-          cx = 0.2; cz = 9.2; rx = 9.5; rz = 2.1;
+          // Caminando por la avenida transversal comercial de Cobija
+          cx = 0.2; cz = 10.2; rx = 8.6; rz = 1.5;
         }
       }
       npc.position.set(cx + Math.cos(ang) * rx, 0, cz + Math.sin(ang) * rz);
@@ -5118,7 +5160,8 @@
 
     // Monedas / corazones flotantes al cerrar venta
     const saleParticles = [];
-    for (let i = 0; i < 16; i++) {
+    const crowdTotal = IS_MOBILE_PERF ? 10 : 16;
+    for (let i = 0; i < crowdTotal; i++) {
       const m = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.14, 0),
         new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfacc15 : 0x34d399 })
@@ -5274,65 +5317,6 @@
     return texCache[key];
   }
 
-  // PANTALLA EDITORIAL DE ESCENARIO REALISTA (SIN BARRAS DE COLORES)
-  function getBattleEditorialBackdropTex(title, subtitle, venueTag, accentCss) {
-    const key = `bedit_${title}_${subtitle}_${venueTag}`;
-    if (texCache[key]) return texCache[key];
-    const c = document.createElement('canvas');
-    c.width = 1024; c.height = 420;
-    const ctx = c.getContext('2d');
-    const bg = ctx.createLinearGradient(0, 0, 1024, 420);
-    bg.addColorStop(0, '#0a0e1a');
-    bg.addColorStop(0.5, '#141a2e');
-    bg.addColorStop(1, '#0a0e1a');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 1024, 420);
-
-    // Resplandor cálido central tipo pasarela de alta moda
-    const halo = ctx.createRadialGradient(512, 210, 30, 512, 210, 380);
-    halo.addColorStop(0, accentCss + '30');
-    halo.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, 1024, 420);
-
-    // Marco dorado arquitectónico fino
-    ctx.strokeStyle = '#e5c158';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(18, 18, 988, 384);
-    ctx.strokeStyle = 'rgba(229, 193, 88, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(30, 30, 964, 360);
-
-    // Etiqueta del escenario mágico
-    ctx.fillStyle = '#fde68a';
-    ctx.font = '800 22px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(String(venueTag).toUpperCase(), 512, 102);
-
-    // Línea divisoria elegante
-    ctx.fillStyle = accentCss;
-    ctx.fillRect(362, 122, 300, 3);
-
-    // Título editorial principal
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 50px sans-serif';
-    ctx.fillText(String(title).toUpperCase().slice(0, 28), 512, 218);
-
-    // Subtítulo del departamento y tienda
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = '700 26px sans-serif';
-    ctx.fillText(String(subtitle).toUpperCase().slice(0, 42), 512, 282);
-
-    // Firma sobria Model Bolivia
-    ctx.fillStyle = '#facc15';
-    ctx.font = '800 18px sans-serif';
-    ctx.fillText('MODEL BOLIVIA • MERCADO 24K • CERTAMEN EN VIVO', 512, 344);
-
-    texCache[key] = new THREE.CanvasTexture(c);
-    return texCache[key];
-  }
-
-  // TEXTURA DE PASARELA REALISTA DE MÁRMOL PULIDO CON RIBETE DORADO
   function getMarbleRunwayTexture(baseCss, veinCss, trimCss) {
     const key = `marble_${baseCss}_${veinCss}_${trimCss}`;
     if (texCache[key]) return texCache[key];
@@ -5841,68 +5825,80 @@
     const chandeliers = [];
 
     if (camp.id === 'beauty') {
-      // SANTA CRUZ COLONIAL: Recovas con arcos blancos, Tajibos en flor, faroles cálidos y pétalos flotando
-      const stuccoMat = new THREE.MeshLambertMaterial({ color: 0x8a6150 });
-      const tileRoofMat = new THREE.MeshLambertMaterial({ color: 0x9a3412 });
-      [-8.5, 8.5].forEach((cx) => {
-        for (let z = -5.5; z <= 3.5; z += 3.0) {
-          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 4.2, 12), stuccoMat);
-          col.position.set(cx, 1.72, z);
-          g.add(col);
+      // PUENTE INTERNACIONAL & RÍO ACRE AL OCASO: Espejo del Río Acre, pilares atirantados con cables y pétalos esmeralda/oro
+      const acreWaterMat = new THREE.MeshPhongMaterial({ color: 0x115e59, specular: 0xfde68a, transparent: true, opacity: 0.72, shininess: 135 });
+      const acrePool = new THREE.Mesh(new THREE.PlaneGeometry(36, 26), acreWaterMat);
+      acrePool.rotation.x = -Math.PI / 2; acrePool.position.set(0, -0.32, -1.0);
+      g.add(acrePool);
+
+      const bridgePylonMat = new THREE.MeshPhongMaterial({ color: 0x334155, shininess: 85 });
+      const cableMat = new THREE.MeshBasicMaterial({ color: 0x34d399 });
+      [-7.4, 7.4].forEach((px) => {
+        for (let z = -5.2; z <= 3.6; z += 4.4) {
+          const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.46, 5.6, 0.46), bridgePylonMat);
+          pylon.position.set(px, 2.42, z);
+          const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), trimGoldMat);
+          cap.position.set(px, 5.45, z);
+          g.add(pylon, cap);
+          [-1.5, 1.5].forEach((dz) => {
+            const stay = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 3.8, 6), cableMat);
+            stay.position.set(px * 0.92, 3.6, z + dz * 0.65);
+            stay.rotation.x = dz > 0 ? 0.55 : -0.55;
+            g.add(stay);
+          });
         }
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.55, 11.0), tileRoofMat);
-        beam.position.set(cx, 4.0, -1.0);
-        g.add(beam);
+        const railBeam = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.28, 12.2), trimGoldMat);
+        railBeam.position.set(px, 1.15, -0.8);
+        g.add(railBeam);
       });
-      // Árboles de Tajibo en flor y palmeras reales
-      [[-6.6, -6.5, true], [6.6, -6.5, true], [-10.5, -2.0, false], [10.5, -2.0, false]].forEach(([tx, tz, isT]) => {
-        const tree = createScenicTree(isT);
-        tree.position.set(tx, -0.38, tz);
-        g.add(tree);
-      });
-      // Faroles coloniales cálidos
+      // Faroles esmeralda del malecón del Acre
       [[-3.6, -3.5], [3.6, -3.5], [-3.6, 3.2], [3.6, 3.2]].forEach(([lx, lz]) => {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.2, 8), new THREE.MeshLambertMaterial({ color: 0x1f2937 }));
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.2, 8), new THREE.MeshLambertMaterial({ color: 0x0f172a }));
         post.position.set(lx, 1.22, lz);
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), new THREE.MeshBasicMaterial({ color: 0x6ee7b7 }));
         bulb.position.set(lx, 2.95, lz);
         g.add(post, bulb);
       });
-      // Pétalos mágicos de Tajibo flotando suavemente
+      // Pétalos y hojas esmeralda/oro del Acre flotando al ocaso
       for (let i = 0; i < 34; i++) {
         const petal = new THREE.Mesh(
           new THREE.CircleGeometry(0.09 + (i % 3) * 0.03, 5),
-          new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0xfef08a : (i % 2 === 0 ? 0xf472b6 : 0xfbcfe8), side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+          new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0xfacc15 : (i % 2 === 0 ? 0x34d399 : 0xa7f3d0), side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
         );
         petal.position.set((Math.random() - 0.5) * 14, 0.6 + Math.random() * 5.2, (Math.random() - 0.5) * 12);
         g.add(petal);
         magicItems.push({ mesh: petal, kind: 'petal', baseX: petal.position.x, speed: 0.45 + Math.random() * 0.4, phase: i * 0.7 });
       }
     } else if (camp.id === 'presentation') {
-      // COCHABAMBA CRISTAL: Espejo de agua cristalina, columnas de mármol y 4 fuentes musicales animadas
-      const waterMat = new THREE.MeshPhongMaterial({ color: 0x3b586e, specular: 0xdca078, transparent: true, opacity: 0.62, shininess: 120 });
+      // RESERVA NACIONAL MANURIPI & CASCADAS ESMERALDA: Espejo amazónico, troncos gigantes de castaña con orquídeas y 4 cascadas
+      const waterMat = new THREE.MeshPhongMaterial({ color: 0x0f766e, specular: 0x6ee7b7, transparent: true, opacity: 0.68, shininess: 130 });
       const pool = new THREE.Mesh(new THREE.PlaneGeometry(34, 24), waterMat);
       pool.rotation.x = -Math.PI / 2; pool.position.set(0, -0.32, -1.0);
       g.add(pool);
 
-      const marbleMat = new THREE.MeshPhongMaterial({ color: 0x6d6166, shininess: 75 });
-      [[-6.8, -5.8], [-4.2, -6.5], [4.2, -6.5], [6.8, -5.8]].forEach(([mx, mz]) => {
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 5.2, 16), marbleMat);
-        col.position.set(mx, 2.22, mz);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.22, 0.85), trimGoldMat);
-        cap.position.set(mx, 4.88, mz);
-        g.add(col, cap);
+      const barkMat = new THREE.MeshLambertMaterial({ color: 0x4b2e1e });
+      const canopyMat = new THREE.MeshLambertMaterial({ color: 0x065f46 });
+      const orchidMat = new THREE.MeshPhongMaterial({ color: 0xf472b6, shininess: 100 });
+      [[-6.8, -5.8], [-4.5, -6.5], [4.5, -6.5], [6.8, -5.8]].forEach(([mx, mz]) => {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.46, 5.4, 10), barkMat);
+        trunk.position.set(mx, 2.32, mz);
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 0), canopyMat);
+        crown.scale.set(1.25, 0.65, 1.25); crown.position.set(mx, 5.25, mz);
+        const orchid = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), orchidMat);
+        orchid.position.set(mx * 0.92, 2.6, mz + 0.35);
+        g.add(trunk, crown, orchid);
       });
-      // 4 Fuentes de agua mágicas con chorros de perlas de cristal animadas
+      // 4 Cascadas esmeralda con chorros de cristal animados
+      const rockBasinMat = new THREE.MeshLambertMaterial({ color: 0x264642 });
       [[-4.4, -3.2], [4.4, -3.2], [-4.4, 3.6], [4.4, 3.6]].forEach(([fx, fz], fi) => {
-        const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.1, 0.45, 20), marbleMat);
+        const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 0.45, 12), rockBasinMat);
         basin.position.set(fx, -0.15, fz);
         g.add(basin);
         const drops = [];
         for (let d = 0; d < 7; d++) {
           const drop = new THREE.Mesh(
             new THREE.SphereGeometry(0.09, 8, 8),
-            new THREE.MeshBasicMaterial({ color: d % 2 === 0 ? 0xe0f2fe : 0x7dd3fc, transparent: true, opacity: 0.85 })
+            new THREE.MeshBasicMaterial({ color: d % 2 === 0 ? 0x6ee7b7 : 0xf9a8d4, transparent: true, opacity: 0.88 })
           );
           drop.position.set(fx, 0.2, fz);
           g.add(drop);
@@ -5911,55 +5907,59 @@
         fountains.push({ x: fx, z: fz, drops, phase: fi * 1.4 });
       });
     } else if (camp.id === 'bundling') {
-      // TARIJA VIÑEDOS DORADOS: Pérgolas de viñedo, calidez dorada y faroles chapacos ascendiendo al cielo
-      const woodMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
-      const vineMat = new THREE.MeshLambertMaterial({ color: 0x166534 });
+      // BARRACAS HISTÓRICAS & BOULEVARD DE PORVENIR: Pórticos de madera dura amazónica, techos de teja y faroles cálidos
+      const woodMat = new THREE.MeshLambertMaterial({ color: 0x5c3317 });
+      const tileMat = new THREE.MeshLambertMaterial({ color: 0x8a3b20 });
+      const leafMat = new THREE.MeshLambertMaterial({ color: 0x047857 });
       [-7.6, 7.6].forEach((vx) => {
         for (let z = -5.5; z <= 3.5; z += 3.0) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 3.8, 8), woodMat);
-          post.position.set(vx, 1.52, z);
-          const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 1), vineMat);
-          bush.position.set(vx, 3.45, z);
-          g.add(post, bush);
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.26, 4.0, 0.26), woodMat);
+          post.position.set(vx, 1.62, z);
+          const sack = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), new THREE.MeshLambertMaterial({ color: 0xb45309 }));
+          sack.position.set(vx + (vx < 0 ? 0.45 : -0.45), 0.05, z);
+          g.add(post, sack);
         }
-        const pergola = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.25, 10.5), woodMat);
-        pergola.position.set(vx, 3.55, -1.0);
-        g.add(pergola);
+        const eave = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.35, 11.0), tileMat);
+        eave.position.set(vx, 3.78, -1.0);
+        const foliage = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), leafMat);
+        foliage.position.set(vx + (vx < 0 ? -0.9 : 0.9), 3.6, -5.8);
+        g.add(eave, foliage);
       });
-      // Faroles dorados flotantes mágicos subiendo al cielo nocturno
+      // Faroles ámbar y esmeralda flotantes sobre las barracas de Porvenir
       for (let i = 0; i < 28; i++) {
         const lan = new THREE.Mesh(
           new THREE.CylinderGeometry(0.15, 0.12, 0.34, 8),
-          new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfde047 : 0xfb923c, transparent: true, opacity: 0.9 })
+          new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? 0x34d399 : (i % 2 === 0 ? 0xfde047 : 0xf59e0b), transparent: true, opacity: 0.9 })
         );
         lan.position.set((Math.random() - 0.5) * 18, 0.8 + Math.random() * 6.5, -2.5 + (Math.random() - 0.5) * 12);
         g.add(lan);
         magicItems.push({ mesh: lan, kind: 'lantern', baseX: lan.position.x, speed: 0.45 + Math.random() * 0.45, phase: i * 0.9 });
       }
     } else if (camp.id === 'representative') {
-      // SALAR DE UYUNI & CORDILLERA ANDINA: Espejo cósmico, siluetas nevadas y polvo estelar mágico
-      const mtnMat = new THREE.MeshPhongMaterial({ color: 0x1e293b, shininess: 40 });
-      const snowMat = new THREE.MeshPhongMaterial({ color: 0x8f7a7c, shininess: 55 });
-      [[-15, -22, 9.5, 10], [-4, -26, 11.5, 12], [8, -24, 10.5, 11], [17, -20, 8.5, 9]].forEach(([mx, mz, mr, mh]) => {
-        const mtn = new THREE.Mesh(new THREE.ConeGeometry(mr, mh, 6), mtnMat);
-        mtn.position.set(mx, mh * 0.5 - 0.4, mz);
-        const cap = new THREE.Mesh(new THREE.ConeGeometry(mr * 0.36, mh * 0.36, 6), snowMat);
-        cap.position.set(mx, mh * 0.82 - 0.4, mz);
-        g.add(mtn, cap);
+      // CATEDRAL DEL PILAR & PLAZA GERMÁN BUSCH COBIJA: Dosel amazónico, columnas crema/esmeralda y destellos celeste/oro
+      const canopyDark = new THREE.MeshLambertMaterial({ color: 0x064e3b });
+      const canopyMid = new THREE.MeshLambertMaterial({ color: 0x047857 });
+      [[-15, -20, 4.8], [-6, -24, 5.4], [6, -24, 5.2], [15, -20, 4.6]].forEach(([mx, mz, mr], mi) => {
+        const dome = new THREE.Mesh(new THREE.DodecahedronGeometry(mr, 1), mi % 2 === 0 ? canopyDark : canopyMid);
+        dome.scale.set(1.2, 0.72, 1.0);
+        dome.position.set(mx, mr * 0.55, mz);
+        g.add(dome);
       });
-      // Monolitos ceremoniales dorados de los Andes
+      // Columnas crema y esmeralda de la Plaza Germán Busch
+      const creamColMat = new THREE.MeshPhongMaterial({ color: 0xd6cfc2, shininess: 70 });
+      const emeraldCapMat = new THREE.MeshPhongMaterial({ color: 0x10b981, shininess: 110 });
       [[-6.2, -5.8], [6.2, -5.8]].forEach(([ax, az]) => {
-        const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 5.2, 0.7), new THREE.MeshPhongMaterial({ color: 0x334155, shininess: 80 }));
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 5.2, 12), creamColMat);
         pillar.position.set(ax, 2.2, az);
-        const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), trimGoldMat);
-        cap.position.set(ax, 5.25, az);
+        const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), emeraldCapMat);
+        cap.position.set(ax, 5.2, az);
         g.add(pillar, cap);
       });
-      // Polvo de estrellas mágico reflejándose sobre el salar
+      // Polvo estelar celeste y oro 24K sobre la Plaza Germán Busch
       for (let i = 0; i < 36; i++) {
         const star = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.08 + (i % 2) * 0.04, 0),
-          new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfef08a : 0xbae6fd, transparent: true, opacity: 0.85 })
+          new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xfef08a : 0x38bdf8, transparent: true, opacity: 0.88 })
         );
         star.position.set((Math.random() - 0.5) * 16, 0.4 + Math.random() * 5.8, (Math.random() - 0.5) * 13);
         g.add(star);
@@ -6061,18 +6061,12 @@
     rModel.root.rotation.y = -0.22;
     g.add(rModel.root);
 
-    // Iluminación de retrato cinematográfico + doble contraluz glamour estilo pasarela Victoria's Secret
-    const portraitLight = new THREE.PointLight(0xf5cfa2, 1.48, 16);
-    portraitLight.position.set(0, 2.85, 4.0);
-    const rimGlamLightL = new THREE.PointLight(0xe0969e, 0.95, 12);
-    rimGlamLightL.position.set(-3.2, 3.4, -0.8);
-    const rimGlamLightR = new THREE.PointLight(0xe8be78, 0.95, 12);
-    rimGlamLightR.position.set(3.2, 3.4, -0.8);
-    const orbitRimLight = new THREE.PointLight(0xfff1d6, 1.25, 14);
+    // Iluminación optimizada 60 FPS para móvil (Tecno Spark / Fully Kiosk): 1 luz de retrato + foco ambiental cálido
+    const portraitLight = new THREE.PointLight(0xf5cfa2, 1.75, 18);
+    portraitLight.position.set(0, 2.95, 4.2);
+    const orbitRimLight = new THREE.Object3D();
     orbitRimLight.position.set(-1.3, 2.4, 3.2);
-    const floorBounceLight = new THREE.PointLight(0xfde68a, 0.62, 10);
-    floorBounceLight.position.set(0, 0.35, 1.4);
-    g.add(portraitLight, rimGlamLightL, rimGlamLightR, orbitRimLight, floorBounceLight);
+    g.add(portraitLight, orbitRimLight);
 
     // Tira de estrellas luminosas doradas incrustadas en la pasarela central + araña aérea glamour
     const runwayStars = [];
@@ -6109,11 +6103,11 @@
     // Lluvia cinematográfica de confeti metálico oro-rosa y champagne cayendo sobre la pasarela
     const glitterRain = [];
     const glitterColors = [0xfde68a, 0xe8a89a, 0xd4a34a, 0xf5deb3];
-    for (let i = 0; i < 44; i++) {
-      const flk = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.09, 0.06),
-        new THREE.MeshBasicMaterial({ color: glitterColors[i % glitterColors.length], side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
-      );
+    const glitterGeo = new THREE.PlaneGeometry(0.09, 0.06);
+    const glitterMats = glitterColors.map((col) => new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+    const glitterCount = IS_MOBILE_PERF ? 16 : 36;
+    for (let i = 0; i < glitterCount; i++) {
+      const flk = new THREE.Mesh(glitterGeo, glitterMats[i % glitterMats.length]);
       flk.position.set((Math.random() - 0.5) * 9.5, 0.4 + Math.random() * 6.2, -2.5 + Math.random() * 7.0);
       g.add(flk);
       glitterRain.push({ mesh: flk, baseX: flk.position.x, speed: 0.42 + Math.random() * 0.48, phase: i * 0.73 });
@@ -6138,9 +6132,11 @@
       }
     });
 
-    for (let i = 0; i < 16; i++) {
-      const left = i < 8;
-      const idxSide = i % 8;
+    const crowdCount = IS_MOBILE_PERF ? 10 : 16;
+    const halfCrowd = Math.ceil(crowdCount / 2);
+    for (let i = 0; i < crowdCount; i++) {
+      const left = i < halfCrowd;
+      const idxSide = i % halfCrowd;
       const row = idxSide >= 4 ? 1 : 0;
       const colInRow = idxSide % 4;
       const person = createRealisticAudienceMember(
@@ -6197,66 +6193,57 @@
     centerpiece.position.set(0, 0.0, -5.15);
     let spinningMatraca = null;
     if (bTheme === 'caporal') {
-      // Puerta del Sol de Tiwanaku en piedra andina tallada con Sol Inti dorado
-      const stoneM = new THREE.MeshLambertMaterial({ color: 0x8b7355 });
-      const pL = new THREE.Mesh(new THREE.BoxGeometry(1.15, 4.1, 0.72), stoneM); pL.position.set(-2.3, 2.05, 0);
-      const pR = new THREE.Mesh(new THREE.BoxGeometry(1.15, 4.1, 0.72), stoneM); pR.position.set(2.3, 2.05, 0);
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1.15, 0.86), stoneM); lintel.position.set(0, 4.35, 0);
-      const sunCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), trimGoldMat); sunCrest.position.set(0, 4.45, 0.52);
-      // Silueta majestuosa del Nevado Illimani detrás de la Puerta del Sol
-      const illiMat = new THREE.MeshPhongMaterial({ color: 0x3b3556, shininess: 45 });
-      const snowCapMat = new THREE.MeshPhongMaterial({ color: 0xd8c8d4, shininess: 75 });
-      [[-8.5, -14, 7.2, 8.8], [0, -16, 8.6, 10.8], [8.8, -14, 6.8, 8.2]].forEach(([ix, iz, ir, ih]) => {
-        const pk = new THREE.Mesh(new THREE.ConeGeometry(ir, ih, 7), illiMat);
-        pk.position.set(ix, ih * 0.45 - 0.4, iz);
-        const sc = new THREE.Mesh(new THREE.ConeGeometry(ir * 0.38, ih * 0.38, 7), snowCapMat);
-        sc.position.set(ix, ih * 0.78 - 0.4, iz);
-        centerpiece.add(pk, sc);
-      });
-      centerpiece.add(pL, pR, lintel, sunCrest);
+      // Puente Internacional de la Amistad (Cobija - Río Acre) con arcos atirantados y gema esmeralda
+      const towerMat = new THREE.MeshPhongMaterial({ color: 0x334155, shininess: 95 });
+      const emeraldM = new THREE.MeshPhongMaterial({ color: 0x10b981, specular: 0xa7f3d0, shininess: 160 });
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.75, 5.1, 0.68), towerMat); pL.position.set(-2.6, 2.55, 0);
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.75, 5.1, 0.68), towerMat); pR.position.set(2.6, 2.55, 0);
+      const deckSpan = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.45, 0.9), towerMat); deckSpan.position.set(0, 2.25, 0);
+      const bridgeArch = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.16, 8, 28, Math.PI), emeraldM); bridgeArch.position.set(0, 2.4, 0);
+      const crestGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), trimGoldMat); crestGem.position.set(0, 5.25, 0.35);
+      centerpiece.add(pL, pR, deckSpan, bridgeArch, crestGem);
     } else if (bTheme === 'morenada') {
-      // Arco de Plata de Potosí + Matraca Imperial Giratoria
-      const silverM = new THREE.MeshPhongMaterial({ color: 0xcbd5e1, specular: 0xffffff, shininess: 145 });
-      const arch = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.28, 10, 28, Math.PI), silverM);
+      // Arco Esmeralda y Fucsia de la Reserva Manuripi + Orquídea/Prisma Giratorio
+      const jadeM = new THREE.MeshPhongMaterial({ color: 0x10b981, specular: 0xa7f3d0, shininess: 145 });
+      const fuchsiaM = new THREE.MeshPhongMaterial({ color: 0xec4899, specular: 0xfbcfe8, shininess: 145 });
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.24, 10, 28, Math.PI), jadeM);
       arch.position.set(0, 2.2, 0);
       [-3.2, 3.2].forEach((ax) => {
-        const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.36, 2.5, 12), silverM);
+        const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 2.5, 12), jadeM);
         pil.position.set(ax, 1.1, 0);
         centerpiece.add(pil);
       });
       spinningMatraca = new THREE.Group();
-      spinningMatraca.position.set(0, 5.5, 0.2);
-      const mBox = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.85, 0.45), trimGoldMat);
-      const mGear = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.08, 8, 18), silverM);
-      mGear.position.z = 0.28;
-      spinningMatraca.add(mBox, mGear);
+      spinningMatraca.position.set(0, 5.45, 0.2);
+      const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.72, 0), fuchsiaM);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.06, 8, 20), trimGoldMat);
+      ring.rotation.x = Math.PI / 3;
+      spinningMatraca.add(prism, ring);
       centerpiece.add(arch, spinningMatraca);
     } else if (bTheme === 'tipoy') {
-      // Arco Floral de Patujú y Kantuta Oriental
-      const vineArch = new THREE.Mesh(new THREE.TorusGeometry(3.35, 0.22, 10, 28, Math.PI), new THREE.MeshLambertMaterial({ color: 0x15803d }));
-      vineArch.position.set(0, 2.1, 0);
-      centerpiece.add(vineArch);
-      const patColors = [0xdc2626, 0xfacc15, 0x16a34a, 0xf472b6];
-      for (let f = 0; f < 13; f++) {
-        const ang = (f / 12) * Math.PI;
-        const bloom = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.28, 0),
-          new THREE.MeshPhongMaterial({ color: patColors[f % patColors.length], shininess: 85 })
-        );
-        bloom.position.set(Math.cos(ang) * 3.35, 2.1 + Math.sin(ang) * 3.35, 0.22);
-        centerpiece.add(bloom);
-      }
+      // Fachada de Barraca Histórica de la Castaña (Porvenir) con arcada de madera y corona ámbar
+      const timberM = new THREE.MeshLambertMaterial({ color: 0x5c3317 });
+      const roofM = new THREE.MeshLambertMaterial({ color: 0x8a3b20 });
+      const wallM = new THREE.MeshLambertMaterial({ color: 0xd6bfa2 });
+      const facade = new THREE.Mesh(new THREE.BoxGeometry(5.8, 3.6, 0.65), wallM); facade.position.set(0, 1.8, -0.2);
+      const gable = new THREE.Mesh(new THREE.ConeGeometry(4.2, 1.85, 4), roofM); gable.rotation.y = Math.PI / 4; gable.position.set(0, 4.5, -0.2);
+      const archTrim = new THREE.Mesh(new THREE.TorusGeometry(2.85, 0.16, 8, 24, Math.PI), timberM); archTrim.position.set(0, 1.8, 0.22);
+      const nutCrest = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), trimGoldMat); nutCrest.position.set(0, 4.7, 0.35);
+      centerpiece.add(facade, gable, archTrim, nutCrest);
     } else if (bTheme === 'diablada') {
-      // Arco Monumental de la Diablada con 15 Plumas Gigantes y Cuernos Dorados
-      const dArch = new THREE.Mesh(new THREE.TorusGeometry(3.3, 0.24, 10, 28, Math.PI), trimGoldMat);
+      // Silueta de la Catedral del Pilar (Cobija) con 15 Plumas del Tucán Real (zafiro, oro y esmeralda)
+      const catWallM = new THREE.MeshLambertMaterial({ color: 0xe2d9c8 });
+      const catTower = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.4, 0.7), catWallM); catTower.position.set(0, 2.2, -0.35);
+      const catSpire = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.5, 4), trimGoldMat); catSpire.rotation.y = Math.PI / 4; catSpire.position.set(0, 5.15, -0.35);
+      const dArch = new THREE.Mesh(new THREE.TorusGeometry(3.3, 0.22, 10, 28, Math.PI), trimGoldMat);
       dArch.position.set(0, 2.0, 0);
-      centerpiece.add(dArch);
-      const dpCols = [0xdc2626, 0xfacc15, 0x16a34a, 0xe11d48];
+      centerpiece.add(catTower, catSpire, dArch);
+      const dpCols = [0x0284c7, 0xfacc15, 0x10b981, 0x38bdf8];
       for (let p = 0; p < 15; p++) {
         const ang = (p / 14) * Math.PI;
         const pl = new THREE.Mesh(
           new THREE.ConeGeometry(0.22, 1.45, 6),
-          new THREE.MeshPhongMaterial({ color: dpCols[p % dpCols.length], shininess: 110 })
+          new THREE.MeshPhongMaterial({ color: dpCols[p % dpCols.length], shininess: 115 })
         );
         pl.position.set(Math.cos(ang) * 4.05, 2.0 + Math.sin(ang) * 4.05, 0);
         pl.rotation.z = ang - Math.PI / 2;
@@ -6364,7 +6351,7 @@
       runwayStars, glitterRain, cutFlashTimer: 0,
       centerpiece, spinningMatraca, bandMembers, skyLanterns, skySearchlights, orbitRimLight,
       paparazziFlashes, glamHearts, diamondSpiral,
-      bThemeInfo, mvMode: camp.isGala ? 'ultravip4x' : 'auto',
+      bThemeInfo, mvMode: 'auto',
       hitStopTimer: 0, glamCamTimer: 0, spiralTimer: 0,
       stageBanners, sparklers, intiSun, braziers, floorUplights, liveCanvas, liveCtx, liveTex, intiHaloGroup, skyFireworks, pandoCinemaGems, heroDiamondGrp, lastCamSeg: -1, liveScreenAccum: 0, campName: camp.name, deptName: dept.name, rivalName: rivalObj.shopName,
       burstParticles, cfg, hitFlash: 0, crowdCheerTimer: 0, camMode: 0
@@ -7058,6 +7045,7 @@
         pushConsoleLog('🎁 Cambiaste tu estrategia comercial a: ' + y.name);
         renderCommercialPanel();
         updateHUD();
+        scheduleCloudSync(700);
       });
       yapaEl.appendChild(btn);
     });
@@ -7086,6 +7074,7 @@
         if (state.mode === 'shop') rebuildShopShelves3D();
         renderCommercialPanel();
         updateHUD();
+        scheduleCloudSync(700);
       });
       wGrid.appendChild(card);
     });
@@ -7110,6 +7099,7 @@
         pushConsoleLog((state.activeBundles[b.id] ? '🎁 Activaste bandeo: ' : '📦 Pausaste bandeo: ') + b.name);
         renderCommercialPanel();
         updateHUD();
+        scheduleCloudSync(700);
       });
       bGrid.appendChild(card);
     });
@@ -7126,7 +7116,7 @@
 
     const sLog = document.getElementById('sales-log-list');
     sLog.innerHTML = state.salesLogs.length
-      ? state.salesLogs.map((l) => `<div class="log-row"><span>${l.msg}</span><small>${l.time}</small></div>`).join('')
+      ? state.salesLogs.map((l) => `<div class="log-row"><span>${escapeHtml(l.msg)}</span><small>${escapeHtml(l.time)}</small></div>`).join('')
       : '<div class="log-row"><span>Aún no se registran ventas. Usa "Enviar Compradores" para activar el flujo.</span></div>';
 
     // 5. Campañas y Gran Gala
@@ -7161,14 +7151,14 @@
     const leader = board[0];
     const stBox = document.getElementById('console-state-box');
     if (stBox && leader) {
-      stBox.innerHTML = '🏆 <strong>Binomio Líder (Comercio + Reina):</strong> ' + leader.shopName + ' &amp; ' + leader.modelName
+      stBox.innerHTML = '🏆 <strong>Binomio Líder (Comercio + Reina):</strong> ' + escapeHtml(leader.shopName) + ' &amp; ' + escapeHtml(leader.modelName)
         + ' — Valor Comercial: <strong>Bs. ' + (leader.valuation || leader.capital).toLocaleString()
         + '</strong> • Puntaje Único: <strong>' + leader.total + ' pts</strong>. El comercio ganador y la Reina siempre son el mismo.';
     }
     body.innerHTML = board.map((r, i) => `
       <tr class="${r.isPlayer ? 'is-player' : ''}">
         <td>#${i + 1}</td>
-        <td>${r.shopName}<br><small style="color:var(--muted)">${r.modelName}</small></td>
+        <td>${escapeHtml(r.shopName)}<br><small style="color:var(--muted)">${escapeHtml(r.modelName)}</small></td>
         <td style="color:var(--gold)">Bs. ${r.capital}</td>
         <td style="color:var(--emerald-bright)">${r.quality}%</td>
         <td style="color:var(--purple)">${r.campPts}</td>
@@ -7177,7 +7167,7 @@
     `).join('');
 
     const logEl = document.getElementById('console-log-list');
-    logEl.innerHTML = state.consoleLogs.map((l) => `<div class="log-row"><span>${l.msg}</span><small>${l.time}</small></div>`).join('');
+    logEl.innerHTML = state.consoleLogs.map((l) => `<div class="log-row"><span>${escapeHtml(l.msg)}</span><small>${escapeHtml(l.time)}</small></div>`).join('');
   }
 
   // =========================================================================
@@ -7220,7 +7210,9 @@
 
     if (fbDb && currentUid) {
       try {
-        await fbDb.ref(DB_NAMESPACE + '/presence/' + currentUid).set({
+        const presRef = fbDb.ref(DB_NAMESPACE + '/presence/' + currentUid);
+        try { await presRef.onDisconnect().cancel(); } catch (e) {}
+        await presRef.set({
           online: false,
           email: currentEmail || '',
           shopName: state.shopName || '',
@@ -7247,9 +7239,11 @@
     }
 
     // Reiniciar estado local de partida para evitar mezclar datos con la siguiente cuenta
+    state.deptId = 'pnd';
     state.shopName = 'Boutique Diamante Pando 24K';
     const shopInp = document.getElementById('inp-shop-name');
     if (shopInp) shopInp.value = state.shopName;
+    if (typeof buildStartDeptPicker === 'function') buildStartDeptPicker();
     initDepartmentData();
 
     closeAllModals();
@@ -7300,6 +7294,7 @@
         currentUid = cred.user.uid;
         currentEmail = 'invitado_' + cred.user.uid.slice(0, 6) + '@modelsoft.sbs';
         await resolveAndSyncUserRole(cred.user);
+        await loadPlayerSagaFromFirebase();
         if (msg) msg.textContent = '';
         startSessionGame();
         scheduleCloudSync(400);
@@ -7365,6 +7360,9 @@
       msg.textContent = '';
       await resolveAndSyncUserRole(cred.user);
       startSessionGame();
+      if (fbDb && currentUid) {
+        fbDb.ref(DB_NAMESPACE + '/presence/' + currentUid + '/shopName').set(state.shopName).catch(() => {});
+      }
       scheduleCloudSync(400);
     } catch (err) {
       msg.style.color = '#fda4af'; msg.textContent = err.message || 'Error al registrar cuenta.';
@@ -7435,14 +7433,28 @@
         `;
         const b = card.querySelector('[data-world-url]');
         if (b && !isCurrent) {
-          b.addEventListener('click', () => {
-            syncShopStateToFirebase();
-            window.open(w.url, '_blank', 'noopener');
+          b.addEventListener('click', (ev) => {
+            if (ev) ev.preventDefault();
+            navigateSameWindow(w.url);
           });
         }
         wGrid.appendChild(card);
       });
     }
+  }
+
+  async function navigateSameWindow(url) {
+    if (!url) return;
+    try {
+      // Intenta sincronizar con un límite de 900 ms para asegurar el guardado antes de cambiar de mundo
+      await Promise.race([
+        typeof syncShopStateToFirebase === 'function' ? syncShopStateToFirebase() : Promise.resolve(),
+        new Promise((resolve) => setTimeout(resolve, 900))
+      ]);
+    } catch (e) {
+      // Ignorar fallo de red para garantizar el salto inmediato
+    }
+    window.location.assign(url);
   }
 
   async function openSagaModal() {
@@ -7464,9 +7476,9 @@
     renderSagaModal();
     showShopToast('☁️ Progreso de la Saga sincronizado');
   });
-  document.getElementById('btn-saga-next-world').addEventListener('click', () => {
-    syncShopStateToFirebase();
-    window.open('https://playmodel10.modelsoft.sbs', '_blank', 'noopener');
+  document.getElementById('btn-saga-next-world').addEventListener('click', (ev) => {
+    if (ev) ev.preventDefault();
+    navigateSameWindow('https://playmodel10.modelsoft.sbs');
   });
 
   document.getElementById('btn-open-console').addEventListener('click', () => { closeAllModals(); renderConsoleModal(); document.getElementById('console-modal').classList.remove('hidden'); });
@@ -7520,6 +7532,7 @@
     pushConsoleLog('👩‍💼 Contrataste una nueva vendedora (Total: ' + state.sellersCount + '/3).');
     renderCommercialPanel();
     updateHUD();
+    scheduleCloudSync(700);
   });
 
   document.getElementById('btn-console-trigger-wave').addEventListener('click', () => {
@@ -8140,9 +8153,28 @@
   // =========================================================================
   let lastT = performance.now();
   let animT = 0;
+  let lastCinemaUpdate = 0;
+  let currentFps = 60;
+  let frameCount = 0;
+  let lastFpsTime = performance.now();
+
+  function updateLiveCinemaThrottled(now, refs, t, b) {
+    // Actualizar el canvas 2D máximo 8 veces por segundo (cada 125 ms) en lugar de 60 veces
+    if (now - lastCinemaUpdate < 125) return;
+    lastCinemaUpdate = now;
+    if (typeof updateLiveCinemaScreen === 'function' && refs && b) {
+      updateLiveCinemaScreen(refs, t, b);
+    }
+  }
 
   function animate(now) {
     requestAnimationFrame(animate);
+    frameCount++;
+    if (now - lastFpsTime >= 1000) {
+      currentFps = frameCount;
+      frameCount = 0;
+      lastFpsTime = now;
+    }
     const dt = Math.min((now - lastT) / 1000, 0.05);
     lastT = now;
     animT += dt;
@@ -8548,11 +8580,7 @@
       }
 
       // Actualizar pantalla de cine animada en vivo (~20 FPS para mantener 60 FPS fluidos en móvil)
-      battleRefs.liveScreenAccum = (battleRefs.liveScreenAccum || 0) + dt;
-      if (battleRefs.liveScreenAccum >= 0.05) {
-        battleRefs.liveScreenAccum = 0;
-        updateLiveCinemaScreen(battleRefs, animT, b);
-      }
+      updateLiveCinemaThrottled(now, battleRefs, animT, b);
 
       // Rotación del halo solar Inti y fuegos artificiales dorados en combos / clímax
       if (battleRefs.intiHaloGroup) {
@@ -8810,23 +8838,27 @@
       mvCam4.position.set(Math.sin(animT * 0.55) * 5.2, 5.4, midZ + 6.8);
       mvCam4.lookAt(0, 1.6, -2.0);
 
-      if (splitEl) splitEl.style.display = (activeFx === 'split' || activeFx === 'triptych' || activeFx === 'ultravip4x') ? 'block' : 'none';
-      if (hlineEl) hlineEl.style.display = (activeFx === 'triptych' || activeFx === 'ultravip4x') ? 'block' : 'none';
-      if (coverEl) coverEl.style.display = (activeFx === 'cover') ? 'flex' : 'none';
-      if (camALbl) camALbl.style.display = (activeFx === 'split' || activeFx === 'triptych' || activeFx === 'ultravip4x') ? 'flex' : 'none';
-      if (camBLbl) camBLbl.style.display = (activeFx === 'split' || activeFx === 'triptych' || activeFx === 'ultravip4x') ? 'flex' : 'none';
+      // Si estás en móvil y los FPS caen por debajo de 28 durante una batalla, degradar vistas múltiples a cámara principal
+      const degradeMulti = isMobileDevice && currentFps < 28 && (activeFx === 'split' || activeFx === 'triptych' || activeFx === 'ultravip4x');
+      const renderFx = degradeMulti ? 'single' : activeFx;
 
-      if (splitEl) splitEl.style.left = activeFx === 'triptych' ? '54%' : '50%';
+      if (splitEl) splitEl.style.display = (renderFx === 'split' || renderFx === 'triptych' || renderFx === 'ultravip4x') ? 'block' : 'none';
+      if (hlineEl) hlineEl.style.display = (renderFx === 'triptych' || renderFx === 'ultravip4x') ? 'block' : 'none';
+      if (coverEl) coverEl.style.display = (activeFx === 'cover') ? 'flex' : 'none';
+      if (camALbl) camALbl.style.display = (renderFx === 'split' || renderFx === 'triptych' || renderFx === 'ultravip4x') ? 'flex' : 'none';
+      if (camBLbl) camBLbl.style.display = (renderFx === 'split' || renderFx === 'triptych' || renderFx === 'ultravip4x') ? 'flex' : 'none';
+
+      if (splitEl) splitEl.style.left = renderFx === 'triptych' ? '54%' : '50%';
       if (hlineEl) {
-        hlineEl.style.left = activeFx === 'triptych' ? '54%' : '0';
+        hlineEl.style.left = renderFx === 'triptych' ? '54%' : '0';
       }
 
-      renderer.setScissorTest(true);
+      renderer.setScissorTest(renderFx !== 'single');
       renderer.setViewport(0, 0, rw, rh);
       renderer.setScissor(0, 0, rw, rh);
       renderer.clear();
 
-      if (activeFx === 'split') {
+      if (renderFx === 'split') {
         const halfW = Math.floor(rw * 0.5);
         camera.aspect = Math.max(0.3, halfW / rh); camera.updateProjectionMatrix();
         renderer.setViewport(0, 0, halfW, rh); renderer.setScissor(0, 0, halfW, rh);
@@ -8835,7 +8867,7 @@
         mvCam.aspect = Math.max(0.3, (rw - halfW) / rh); mvCam.updateProjectionMatrix();
         renderer.setViewport(halfW, 0, rw - halfW, rh); renderer.setScissor(halfW, 0, rw - halfW, rh);
         renderer.render(scene, mvCam);
-      } else if (activeFx === 'triptych') {
+      } else if (renderFx === 'triptych') {
         const leftW = Math.floor(rw * 0.54);
         const rightW = rw - leftW;
         const halfH = Math.floor(rh * 0.5);
@@ -8851,7 +8883,7 @@
         mvCam3.aspect = Math.max(0.3, rightW / halfH); mvCam3.updateProjectionMatrix();
         renderer.setViewport(leftW, 0, rightW, halfH); renderer.setScissor(leftW, 0, rightW, halfH);
         renderer.render(scene, mvCam3);
-      } else if (activeFx === 'ultravip4x') {
+      } else if (renderFx === 'ultravip4x') {
         const halfW = Math.floor(rw * 0.5);
         const halfH = Math.floor(rh * 0.5);
         const qAsp = Math.max(0.3, halfW / Math.max(1, halfH));
